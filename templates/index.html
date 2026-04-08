@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fontanelle di Milano</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+</head>
+<body>
+    <header class="site-header">
+        <div>
+            <p class="eyebrow">Comune di Milano</p>
+            <h1>Fontanelle pubbliche</h1>
+            <p class="subtitle">Ricerca per NIL, ricerca entro 500 metri, statistiche e mappa choropleth dei NIL.</p>
+        </div>
+    </header>
+
+    <main class="layout">
+        <section class="controls card">
+            <h2>1. Ricerca per NIL inserito</h2>
+            <form id="search-form" class="control-group">
+                <label for="nil-input">Inserisci il nome del NIL</label>
+                <div class="inline-form">
+                    <input id="nil-input" type="text" placeholder="Esempio: 1 - Centro Storico" autocomplete="off">
+                    <button type="submit">Cerca</button>
+                </div>
+            </form>
+
+            <h2>2. Ricerca per NIL da dropdown</h2>
+            <div class="control-group">
+                <label for="nil-select">Scegli un NIL</label>
+                <div class="inline-form">
+                    <select id="nil-select">
+                        <option value="">Caricamento NIL...</option>
+                    </select>
+                    <button id="load-selected-nil" type="button">Mostra</button>
+                </div>
+            </div>
+
+            <h2>3. Fontanelle entro 500m da coordinate</h2>
+            <form id="nearby-form" class="control-group">
+                <label for="lat-input">Latitudine</label>
+                <input id="lat-input" type="number" step="any" placeholder="45.4642">
+                <label for="lng-input">Longitudine</label>
+                <input id="lng-input" type="number" step="any" placeholder="9.1900">
+                <button type="submit">Cerca entro 500m</button>
+            </form>
+
+            <h2>4. Fontanelle entro 500m da posizione utente</h2>
+            <div class="control-group">
+                <button id="locate-me" type="button">Usa la mia posizione</button>
+            </div>
+
+            <h2>6. Mappa choropleth NIL</h2>
+            <div class="control-group inline-form">
+                <button id="show-choropleth" type="button">Mostra choropleth</button>
+                <button id="clear-choropleth" type="button">Nascondi choropleth</button>
+            </div>
+
+            <div class="results card-inner">
+                <h3>Risultato</h3>
+                <p id="result-summary">Inserisci o seleziona un NIL per vedere le fontanelle.</p>
+                <ul id="result-list" class="result-list"></ul>
+            </div>
+        </section>
+
+        <section class="content-column">
+            <section class="map card">
+                <div id="map"></div>
+            </section>
+
+            <section class="card table-card">
+                <div class="table-header">
+                    <h2>5. Tabella fontanelle per NIL</h2>
+                    <button id="load-stats" type="button">Aggiorna tabella</button>
+                </div>
+                <div class="table-wrap">
+                    <table id="stats-table">
+                        <thead>
+                            <tr>
+                                <th>Nome NIL</th>
+                                <th>Numero fontanelle</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
