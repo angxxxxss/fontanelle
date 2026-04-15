@@ -11,14 +11,18 @@ const map = L.map('map').setView([45.4642, 9.19], 12);
 
 // Uso un provider tile più stabile per evitare il 403 che può capitare
 // con alcuni endpoint OpenStreetMap in locale.
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+const baseTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-}).addTo(map);
+});
+
+baseTileLayer.addTo(map);
 
 const markersLayer = L.layerGroup().addTo(map);
 let choroplethLayer = null;
 let userMarker = null;
+let searchPointMarker = null;
+let searchRadiusCircle = null;
 
 const resultSummary = document.getElementById('result-summary');
 const resultList = document.getElementById('result-list');
@@ -29,15 +33,256 @@ const loadSelectedButton = document.getElementById('load-selected-nil');
 const nearbyForm = document.getElementById('nearby-form');
 const latInput = document.getElementById('lat-input');
 const lngInput = document.getElementById('lng-input');
+const teleportPointButton = document.getElementById('teleport-point');
+const toggleRadiusCircleButton = document.getElementById('toggle-radius-circle');
 const locateMeButton = document.getElementById('locate-me');
 const loadStatsButton = document.getElementById('load-stats');
 const statsTableBody = document.querySelector('#stats-table tbody');
 const showChoroplethButton = document.getElementById('show-choropleth');
 const clearChoroplethButton = document.getElementById('clear-choropleth');
 
+function syncRadiusCircle() {
+    if (!searchRadiusCircle || !searchPointMarker) {
+        return;
+    }
+
+    searchRadiusCircle.setLatLng(searchPointMarker.getLatLng());
+}
+
+function setRadiusButtonLabel() {
+    if (!toggleRadiusCircleButton) {
+        return;
+    }
+
+    toggleRadiusCircleButton.textContent = searchRadiusCircle ? 'Nascondi cerchio' : 'Mostra cerchio'; 
+} 
+
+function toggleRadiusCircle() {
+    if (!searchPointMarker) {
+        return;
+    }
+
+    if (searchRadiusCircle) {
+        map.removeLayer(searchRadiusCircle);
+        searchRadiusCircle = null;
+        setRadiusButtonLabel();
+        showMessage('Cerchio 500m nascosto.');
+        return;
+    }
+
+    searchRadiusCircle = L.circle(searchPointMarker.getLatLng(), {
+        radius: 500,
+        color: '#e85d04',
+        fillColor: '#e85d04',
+        fillOpacity: 0.12,
+        weight: 2,
+    }).addTo(map);
+
+    setRadiusButtonLabel();
+    showMessage('Cerchio 500m mostrato intorno al punto di ricerca.');
+}
+
+function createSearchPointIcon() {
+    return L.divIcon({
+        className: 'search-point-icon',
+        html: '<span class="search-point-dot" aria-hidden="true"></span>',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+    });
+}
+
+function updateSearchInputs(lat, lng) {
+    latInput.value = Number(lat).toFixed(6);
+    lngInput.value = Number(lng).toFixed(6);
+}
+
+function getSearchPointLatLng() {
+    if (searchPointMarker) {
+        const latLng = searchPointMarker.getLatLng();
+        return { lat: latLng.lat, lng: latLng.lng };
+    }
+
+    const lat = Number(latInput.value);
+    const lng = Number(lngInput.value);
+    return { lat, lng };
+}
+
+function setSearchPoint(lat, lng, centerMap = false) {
+    const latLng = [Number(lat), Number(lng)];
+    if (Number.isNaN(latLng[0]) || Number.isNaN(latLng[1])) {
+        return;
+    }
+
+    if (!searchPointMarker) {
+        searchPointMarker = L.marker(latLng, {
+            draggable: true,
+            icon: createSearchPointIcon(),
+            keyboard: true,
+        })
+            .addTo(map)
+            .bindPopup('Punto di ricerca 500m');
+
+        searchPointMarker.on('dragend', () => {
+            const point = searchPointMarker.getLatLng();
+            updateSearchInputs(point.lat, point.lng);
+            syncRadiusCircle();
+            searchPointMarker.openPopup();
+        });
+    } else {
+        searchPointMarker.setLatLng(latLng);
+        if (!map.hasLayer(searchPointMarker)) {
+            searchPointMarker.addTo(map);
+        }
+    }
+
+    updateSearchInputs(latLng[0], latLng[1]);
+    syncRadiusCircle();
+
+    if (centerMap) {
+        map.setView(latLng, 15);
+    }
+}
+
+function initSearchPointMarker() {
+    const center = map.getCenter();
+    setSearchPoint(center.lat, center.lng);
+
+    map.on('click', event => {
+        setSearchPoint(event.latlng.lat, event.latlng.lng);
+    });
+}
+
 function cleanResults() {
+    if (!map.hasLayer(markersLayer)) {
+        markersLayer.addTo(map);
+    }
+
     markersLayer.clearLayers();
     resultList.innerHTML = '';
+}
+
+function resetMapToBaseLayer() {
+    map.eachLayer(layer => {
+        if (layer !== baseTileLayer) {
+            map.removeLayer(layer);
+        }
+    });
+
+    choroplethLayer = null;
+    userMarker = null;
+    searchRadiusCircle = null;
+    setRadiusButtonLabel();
+
+    markersLayer.addTo(map);
+    markersLayer.clearLayers();
+}
+
+function normalizeNilFeatureName(feature) {
+    const properties = feature?.properties || {};
+    return (
+        properties.NIL_NAME
+        || properties.NIL
+        || properties.nil
+        || ''
+    );
+}
+
+function getSelectedNilFeature(features, nilName) {
+    const normalizedSearch = (nilName || '').trim().toLowerCase();
+    if (!normalizedSearch) {
+        return null;
+    }
+
+    const exact = features.find(feature => {
+        const featureName = normalizeNilFeatureName(feature).toLowerCase();
+        return featureName === normalizedSearch;
+    });
+
+    if (exact) {
+        return exact;
+    }
+
+    const contains = features.find(feature => {
+        const featureName = normalizeNilFeatureName(feature).toLowerCase();
+        return featureName.includes(normalizedSearch);
+    });
+
+    return contains || null;
+}
+
+function pointInRing(lng, lat, ring) {
+    let inside = false;
+    const total = ring.length;
+
+    if (total < 3) {
+        return false;
+    }
+
+    let j = total - 1;
+    for (let i = 0; i < total; i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+
+        const intersects = ((yi > lat) !== (yj > lat))
+            && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+
+        if (intersects) {
+            inside = !inside;
+        }
+
+        j = i;
+    }
+
+    return inside;
+}
+
+function pointInPolygonGeometry(lng, lat, geometry) {
+    if (!geometry || !geometry.type) {
+        return false;
+    }
+
+    const coordinates = geometry.coordinates || [];
+
+    const inPolygonRings = rings => {
+        if (!rings.length) {
+            return false;
+        }
+
+        if (!pointInRing(lng, lat, rings[0])) {
+            return false;
+        }
+
+        for (let i = 1; i < rings.length; i += 1) {
+            if (pointInRing(lng, lat, rings[i])) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    if (geometry.type === 'Polygon') {
+        return inPolygonRings(coordinates);
+    }
+
+    if (geometry.type === 'MultiPolygon') {
+        return coordinates.some(polygonRings => inPolygonRings(polygonRings));
+    }
+
+    return false;
+}
+
+function filterFontanelleByNilGeometry(fontanelle, geometry) {
+    return fontanelle.filter(item => {
+        const lat = Number(item.latitudine);
+        const lng = Number(item.longitudine);
+
+        if (Number.isNaN(lat) || Number.isNaN(lng)) {
+            return false;
+        }
+
+        return pointInPolygonGeometry(lng, lat, geometry);
+    });
 }
 
 function clearUserMarker() {
@@ -122,29 +367,59 @@ async function loadFontanelleByNil(nilName) {
     cleanResults();
 
     try {
-        const response = await fetch(`/fontanelle/nil/${encodeURIComponent(trimmedNil)}`);
-        const data = await response.json();
+        const [nilResponse, fontanelleResponse] = await Promise.all([
+            fetch('/mappa/choropleth/nil'),
+            fetch(`/fontanelle/nil/${encodeURIComponent(trimmedNil)}`),
+        ]);
 
-        if (!data.success) {
-            throw new Error(data.error || 'Errore nella ricerca');
+        const nilData = await nilResponse.json();
+        const fontanelleData = await fontanelleResponse.json();
+
+        if (!nilData.success) {
+            throw new Error(nilData.error || 'Errore nel caricamento NIL GeoJSON');
         }
 
-        const fontanelle = data.fontanelle || [];
-        const count = data.count ?? fontanelle.length;
-
-        if (count === 0) {
-            showMessage(`Nessuna fontanella trovata per il NIL: ${trimmedNil}`);
-            return;
+        if (!fontanelleData.success) {
+            throw new Error(fontanelleData.error || 'Errore nel caricamento fontanelle');
         }
 
-        showMessage(`Trovate ${count} fontanelle per il NIL: ${trimmedNil}`);
+        const selectedNilFeature = getSelectedNilFeature(
+            nilData.geojson?.features || [],
+            trimmedNil
+        );
 
-        fontanelle.forEach(fontanella => {
+        if (!selectedNilFeature) {
+            throw new Error(`NIL non trovato nel GeoJSON: ${trimmedNil}`);
+        }
+
+        const filteredFontanelle = filterFontanelleByNilGeometry(
+            fontanelleData.fontanelle || [],
+            selectedNilFeature.geometry
+        );
+
+        resetMapToBaseLayer();
+
+        choroplethLayer = L.geoJSON(selectedNilFeature, {
+            style: {
+                color: '#1769aa',
+                weight: 2,
+                fillColor: '#1769aa',
+                fillOpacity: 0.2,
+            }
+        }).addTo(map);
+
+        filteredFontanelle.forEach(fontanella => {
             addResultItem(fontanella);
             addMarker(fontanella);
         });
 
-        fitMapToResults(fontanelle);
+        if (choroplethLayer.getBounds().isValid()) {
+            map.fitBounds(choroplethLayer.getBounds(), { padding: [20, 20] });
+        }
+
+        showMessage(
+            `NIL ${trimmedNil}: ${filteredFontanelle.length} fontanelle visibili all'interno del perimetro selezionato.`
+        );
     } catch (error) {
         showMessage(`Errore: ${error.message}`);
     }
@@ -229,6 +504,14 @@ async function showChoropleth() {
             throw new Error(data.error || 'Errore nel caricamento choropleth');
         }
 
+        cleanResults();
+
+        if (searchRadiusCircle) {
+            map.removeLayer(searchRadiusCircle);
+            searchRadiusCircle = null;
+            setRadiusButtonLabel();
+        }
+
         if (choroplethLayer) {
             map.removeLayer(choroplethLayer);
         }
@@ -276,19 +559,38 @@ loadSelectedButton.addEventListener('click', () => {
 
 nearbyForm.addEventListener('submit', event => {
     event.preventDefault();
-    const lat = Number(latInput.value);
-    const lng = Number(lngInput.value);
+
+    const point = getSearchPointLatLng();
+    const lat = Number(point.lat);
+    const lng = Number(point.lng);
 
     if (Number.isNaN(lat) || Number.isNaN(lng)) {
         showMessage('Inserisci coordinate valide (latitudine e longitudine).');
         return;
     }
 
+    setSearchPoint(lat, lng, true);
     clearUserMarker();
-    userMarker = L.marker([lat, lng]).addTo(map).bindPopup('Punto inserito').openPopup();
-    map.setView([lat, lng], 15);
+    if (!searchRadiusCircle) {
+        toggleRadiusCircle();
+    }
     loadNearbyFontanelle(lat, lng);
 });
+
+teleportPointButton.addEventListener('click', () => {
+    const lat = Number(latInput.value);
+    const lng = Number(lngInput.value);
+
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+        showMessage('Inserisci coordinate valide prima del teletrasporto.');
+        return;
+    }
+
+    setSearchPoint(lat, lng, true);
+    showMessage(`Punto di ricerca spostato a (${lat.toFixed(5)}, ${lng.toFixed(5)}).`);
+});
+
+toggleRadiusCircleButton.addEventListener('click', toggleRadiusCircle);
 
 locateMeButton.addEventListener('click', () => {
     if (!navigator.geolocation) {
@@ -304,6 +606,8 @@ locateMeButton.addEventListener('click', () => {
 
             clearUserMarker();
             userMarker = L.marker([lat, lng]).addTo(map).bindPopup('La tua posizione').openPopup();
+            setSearchPoint(lat, lng);
+            updateSearchInputs(lat, lng);
             map.setView([lat, lng], 15);
             loadNearbyFontanelle(lat, lng);
         },
@@ -318,5 +622,7 @@ loadStatsButton.addEventListener('click', loadStatsTable);
 showChoroplethButton.addEventListener('click', showChoropleth);
 clearChoroplethButton.addEventListener('click', clearChoropleth);
 
+initSearchPointMarker();
+setRadiusButtonLabel();
 fetchNils();
 loadStatsTable();

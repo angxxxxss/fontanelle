@@ -64,17 +64,17 @@ def normalize_nil_value(value):
 
 def document_to_dict(document):
     """Converte un documento MongoDB in un dizionario pronto per JSON."""
-    properties = document.get("properties", {})
-    geometry = document.get("geometry", {})
-    coordinates = geometry.get("coordinates", [None, None])
+    properties = document.get("properties", {}) #estrae properties, se non c'è restituisce un dict vuoto per evitare errori
+    geometry = document.get("geometry", {}) #estrae geometry, se non c'è restituisce un dict vuoto per evitare errori
+    coordinates = geometry.get("coordinates", [None, None]) #prende le coordinate, se non ci sono restituisce [None, None] per evitare errori
 
-    longitude = properties.get("LONG_X_4326", coordinates[0] if len(coordinates) > 0 else None)
+    longitude = properties.get("LONG_X_4326", coordinates[0] if len(coordinates) > 0 else None) #prende LONG_X_4326, se non c'è prende la prima coordinata, se non c'è restituisce None
     latitude = properties.get("LAT_Y_4326", coordinates[1] if len(coordinates) > 1 else None)
 
     return {
-        "id": str(document.get("_id", "")),
-        "nome": f"Fontanella {properties.get('objectID', '')}".strip(),
-        "NIL": properties.get("NIL", ""),
+        "id": str(document.get("_id", "")), #converte in stringa per la compatibilità con json
+        "nome": f"Fontanella {properties.get('objectID', '')}".strip(), #crea un nome e lo pulisce da spazi inutili
+        "NIL": properties.get("NIL", ""), 
         "latitudine": latitude,
         "longitudine": longitude,
         "municipio": properties.get("MUNICIPIO", ""),
@@ -84,7 +84,7 @@ def document_to_dict(document):
 
 def get_fontanelle_by_nil(nil_name):
     """Recupera tutte le fontanelle associate a un NIL, ignorando maiuscole/minuscole."""
-    normalized_nil = normalize_nil_value(nil_name)
+    normalized_nil = normalize_nil_value(nil_name) #normalizza per evitare problemi di spazi
     if not normalized_nil:
         return []
 
@@ -92,60 +92,62 @@ def get_fontanelle_by_nil(nil_name):
     safe_nil = re.escape(normalized_nil)
     query = {
         "properties.NIL": {
-            "$regex": f"^{safe_nil}$",
+            "$regex": safe_nil,
             "$options": "i",
         }
     }
 
-    documents = fontanelle_collection.find(query).sort("nome", 1)
-    return [document_to_dict(document) for document in documents]
+    documents = fontanelle_collection.find(query).sort("nome", 1) #ordina per nome in ordine alfabetico
+    return [document_to_dict(document) for document in documents] #converte ogni documento in un dizionario pronto per JSON
 
 
 def get_all_nils():
     """Estrae la lista dei NIL disponibili nella collection."""
     pipeline = [
-        {"$match": {"properties.NIL": {"$nin": [None, ""]}}},
+        {"$match": {"properties.NIL": {"$nin": [None, ""]}}}, #filtra i documenti che hanno un NIL valido (non null e non vuoto)
         {"$group": {"_id": "$properties.NIL"}},
-        {"$sort": SON([("_id", 1)])},
+        {"$sort": SON([("_id", 1)])}, # usa SON per tenere l'ordine e ordina gli _id dal più piccolo al più grande
     ]
     results = fontanelle_collection.aggregate(pipeline)
-    return [item["_id"] for item in results]
+    return [item["_id"] for item in results] 
 
 
 def haversine_distance_meters(lat1, lng1, lat2, lng2):
     """Calcola la distanza in metri tra due coordinate geografiche."""
-    earth_radius = 6371000
+    earth_radius = 6371000 # raggio medio della Terra in metri
 
-    phi1 = math.radians(lat1)
+    phi1 = math.radians(lat1) 
     phi2 = math.radians(lat2)
-    delta_phi = math.radians(lat2 - lat1)
+    delta_phi = math.radians(lat2 - lat1) 
     delta_lambda = math.radians(lng2 - lng1)
 
     a = (
-        math.sin(delta_phi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2
+        math.sin(delta_phi / 2) ** 2 #calcola la componente verticale della distanza
+        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2 #calcola la componente orizzontale della distanza, tenendo conto della latitudine
     )
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return earth_radius * c
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)) #calcola l'angolo centrale tra i due punti usando la formula di Haversine
+    return earth_radius * c #ritorna la distanza in metri moltiplicando l'angolo centrale per il raggio della Terra
 
 
 def get_fontanelle_within_radius(lat, lng, radius_meters=500):
     """Restituisce le fontanelle entro un raggio da un punto dato."""
     found = []
-    cursor = fontanelle_collection.find({"properties.LAT_Y_4326": {"$ne": None}, "properties.LONG_X_4326": {"$ne": None}})
+    #filtra i documenti che hanno coordinate valide
+    cursor = fontanelle_collection.find({"properties.LAT_Y_4326": {"$ne": None}, "properties.LONG_X_4326": {"$ne": None}}) 
 
     for document in cursor:
-        item = document_to_dict(document)
+        item = document_to_dict(document) 
         item_lat = item.get("latitudine")
         item_lng = item.get("longitudine")
 
         if item_lat is None or item_lng is None:
             continue
 
-        distance = haversine_distance_meters(lat, lng, float(item_lat), float(item_lng))
-        if distance <= radius_meters:
+        #calcola la distanza tra il punto dato e la fontanella
+        distance = haversine_distance_meters(lat, lng, float(item_lat), float(item_lng)) 
+        if distance <= radius_meters: 
             item["distanza_m"] = round(distance, 1)
-            found.append(item)
+            found.append(item) 
 
     found.sort(key=lambda x: x.get("distanza_m", 0))
     return found
@@ -154,14 +156,14 @@ def get_fontanelle_within_radius(lat, lng, radius_meters=500):
 def get_nil_stats_desc():
     """Conta le fontanelle per NIL in ordine decrescente."""
     pipeline = [
-        {"$match": {"properties.NIL": {"$nin": [None, ""]}}},
+        {"$match": {"properties.NIL": {"$nin": [None, ""]}}}, #$nin per escludere i documenti senza NIL valido
         {
             "$group": {
                 "_id": "$properties.NIL",
                 "numero_fontanelle": {"$sum": 1},
             }
         },
-        {"$sort": SON([("numero_fontanelle", -1), ("_id", 1)])},
+        {"$sort": SON([("numero_fontanelle", -1), ("_id", 1)])}, 
     ]
 
     rows = []
@@ -176,24 +178,42 @@ def get_nil_stats_desc():
 
 
 def point_in_ring(lng, lat, ring):
-    """Verifica se un punto (lng, lat) è dentro un anello poligonale (ray casting)."""
+    """Verifica se un punto (lng, lat) è dentro un anello poligonale usando il metodo del ray casting."""
+    
+    # Variabile booleana che indica se il punto è dentro il poligono
     inside = False
+
+    # Numero di vertici del poligono
     total = len(ring)
+    
+    # Se ci sono meno di 3 vertici, non è possibile avere un poligono chiuso
     if total < 3:
         return False
 
+    # L'indice dell'ultimo vertice, utile per collegare l'ultimo vertice al primo
     j = total - 1
+
+    # Ciclo su tutti i vertici del poligono
     for i in range(total):
+        # Coordinate del vertice corrente
         xi, yi = ring[i][0], ring[i][1]
+        # Coordinate del vertice precedente
         xj, yj = ring[j][0], ring[j][1]
 
+        # Verifica se il raggio orizzontale che parte dal punto interseca il lato del poligono
         intersects = ((yi > lat) != (yj > lat)) and (
+            # Calcolo dell'intersezione del raggio con il lato del poligono
             lng < (xj - xi) * (lat - yi) / ((yj - yi) if (yj - yi) != 0 else 1e-12) + xi
         )
+
+        # Se c'è intersezione, cambiamo lo stato "inside" (principio del ray casting)
         if intersects:
             inside = not inside
+
+        # Aggiorna l'indice del vertice precedente
         j = i
 
+    # Ritorna True se il punto è dentro il poligono, False altrimenti
     return inside
 
 

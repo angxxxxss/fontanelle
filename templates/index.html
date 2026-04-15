@@ -39,12 +39,16 @@
                 </div>
             </div>
 
-            <h2>3. Fontanelle entro 500m da coordinate</h2>
+            <h2>3. Fontanelle entro 500m da punto sulla mappa</h2>
             <form id="nearby-form" class="control-group">
-                <label for="lat-input">Latitudine</label>
+                <label for="lat-input">Latitudine punto di ricerca</label>
                 <input id="lat-input" type="number" step="any" placeholder="45.4642">
-                <label for="lng-input">Longitudine</label>
+                <label for="lng-input">Longitudine punto di ricerca</label>
                 <input id="lng-input" type="number" step="any" placeholder="9.1900">
+                <div class="inline-form">
+                    <button id="teleport-point" type="button">Cerca sulla mappa</button>
+                    <button id="toggle-radius-circle" type="button">Mostra cerchio</button>
+                </div>
                 <button type="submit">Cerca entro 500m</button>
             </form>
 
